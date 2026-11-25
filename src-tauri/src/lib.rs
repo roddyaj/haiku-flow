@@ -31,6 +31,7 @@ pub fn run() {
             commands::list_repos,
             commands::repo_status,
             commands::fetch_repo,
+            commands::list_changes,
             commands::list_branches,
             commands::checkout_branch,
             commands::pull_repo,

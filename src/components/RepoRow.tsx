@@ -8,6 +8,7 @@ import {
   type RepoStatus,
 } from "../api";
 import { BranchPicker } from "./BranchPicker";
+import { DirtyBadge } from "./DirtyBadge";
 import { Link } from "./Link";
 
 interface Props {
@@ -177,43 +178,36 @@ export function RepoRow({ repo, done }: Props) {
 
 function Badges({ s }: { s: RepoStatus }) {
   const hasUpstream = s.ahead !== null && s.behind !== null;
-  const badges: { text: string; cls: string; title: string }[] = [];
+  const badges: { text: string; cls: string; tip: string }[] = [];
   if (s.ahead) {
     badges.push({
       text: `↑${s.ahead}`,
       cls: "ahead",
-      title: `${s.ahead} commit(s) not pushed to the upstream branch`,
+      tip: `${s.ahead} local commit(s) not yet pushed to the upstream branch.`,
     });
   }
   if (s.behind) {
     badges.push({
       text: `↓${s.behind}`,
       cls: "behind",
-      title: `${s.behind} commit(s) behind the upstream branch`,
+      tip: `${s.behind} commit(s) on the upstream branch that you have not pulled. Fetch updates this count.`,
     });
   }
   if (s.behind_main) {
     badges.push({
       text: `↓${s.behind_main} ${s.default_branch}`,
       cls: "behind",
-      title: `${s.behind_main} commit(s) behind origin/${s.default_branch}`,
-    });
-  }
-  if (s.dirty) {
-    badges.push({
-      text: `● ${s.dirty}`,
-      cls: "dirty",
-      title: `${s.dirty} changed, staged, untracked, or deleted file(s)`,
+      tip: `This branch is ${s.behind_main} commit(s) behind origin/${s.default_branch}.`,
     });
   }
   if (!hasUpstream && !s.detached) {
     badges.push({
       text: "no upstream",
       cls: "muted-badge",
-      title: "This branch does not track a remote branch",
+      tip: "This branch does not track a remote branch, so ahead/behind is unknown.",
     });
   }
-  if (badges.length === 0) {
+  if (badges.length === 0 && !s.dirty) {
     return (
       <span className="ok" title="In sync and clean">
         ✓
@@ -223,10 +217,11 @@ function Badges({ s }: { s: RepoStatus }) {
   return (
     <>
       {badges.map((b) => (
-        <span key={b.text} className={`badge ${b.cls}`} title={b.title}>
+        <span key={b.text} className={`badge ${b.cls}`} data-tip={b.tip}>
           {b.text}
         </span>
       ))}
+      {s.dirty > 0 && <DirtyBadge path={s.path} count={s.dirty} />}
     </>
   );
 }

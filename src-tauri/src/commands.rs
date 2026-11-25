@@ -162,6 +162,13 @@ pub async fn fetch_repo(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn list_changes(path: String) -> Result<Vec<git::Change>, String> {
+    spawn_blocking(move || git::changes(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn list_branches(path: String) -> Result<git::BranchList, String> {
     spawn_blocking(move || git::list_branches(Path::new(&path)))
         .await

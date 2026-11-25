@@ -224,7 +224,7 @@ input[type="checkbox"] {
 .repos {
   display: grid;
   grid-template-columns: fit-content(200px) fit-content(260px) minmax(160px, 1fr) fit-content(140px) auto;
-  column-gap: 12px;
+  column-gap: 20px;
   row-gap: 6px;
 }
 
@@ -278,6 +278,31 @@ input[type="checkbox"] {
   padding: 1px 7px;
   border-radius: 10px;
   border: 1px solid currentColor;
+}
+
+/* Instant tooltip from data-tip; the native title tooltip is slow to appear. */
+.badge[data-tip] {
+  position: relative;
+  cursor: help;
+}
+
+.badge[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .badge.ahead {
@@ -544,4 +569,63 @@ input[type="checkbox"] {
 
 .pad {
   padding: 4px 8px;
+}
+
+.dirty-wrap {
+  position: relative;
+}
+
+/* Wrapper has top padding so the pointer can cross from the badge into the popover. */
+.changes-pop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  padding-top: 6px;
+  cursor: default;
+}
+
+.changes-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 380px;
+  max-width: 70vw;
+  padding: 8px 10px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.changes-head {
+  font-weight: 600;
+}
+
+.changes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 240px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+
+.change {
+  display: grid;
+  grid-template-columns: 8.5em 1fr;
+  gap: 8px;
+}
+
+.kind {
+  color: var(--warn);
+}
+
+.cpath {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
 }

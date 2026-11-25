@@ -43,6 +43,12 @@ export interface RepoStatus {
   issue: IssueRef | null;
 }
 
+export interface Change {
+  /** Two-letter porcelain status, index state then working-tree state. */
+  code: string;
+  path: string;
+}
+
 export interface BranchList {
   local: string[];
   /** Remote-tracking branches as `remote/name`. */
@@ -93,6 +99,7 @@ export const api = {
   listRepos: () => invoke<RepoEntry[]>("list_repos"),
   repoStatus: (path: string) => invoke<RepoStatus>("repo_status", { path }),
   fetchRepo: (path: string) => invoke<void>("fetch_repo", { path }),
+  listChanges: (path: string) => invoke<Change[]>("list_changes", { path }),
   listBranches: (path: string) => invoke<BranchList>("list_branches", { path }),
   checkoutBranch: (path: string, name: string, remote: boolean) =>
     invoke<void>("checkout_branch", { path, name, remote }),

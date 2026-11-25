@@ -84,6 +84,19 @@ pub fn fetch(path: &Path) -> Result<(), String> {
     run(path, &["fetch", "--all", "--prune"]).map(|_| ())
 }
 
+/// One changed path from `git status`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Change {
+    /// Two-letter porcelain status: index state then working-tree state, for example ` M` or `??`.
+    pub code: String,
+    pub path: String,
+}
+
+/// List changed, staged, untracked, and deleted paths.
+pub fn changes(path: &Path) -> Result<Vec<Change>, String> {
+    run(path, &["status", "--porcelain", "-z"]).map(|out| parse_changes(&out))
+}
+
 /// Local and remote branches of a repo.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct BranchList {
@@ -192,6 +205,26 @@ pub fn status(path: &Path, ctx: &StatusContext) -> RepoStatus {
 /// Parse `git status --porcelain` output into a count of changed paths.
 pub fn parse_porcelain(out: &str) -> u32 {
     out.lines().filter(|l| !l.trim().is_empty()).count() as u32
+}
+
+/// Parse `git status --porcelain -z` output into changes. A rename or copy is followed by its
+/// original path, which is dropped.
+pub fn parse_changes(out: &str) -> Vec<Change> {
+    let mut parts = out.split('\0').filter(|p| !p.is_empty());
+    let mut changes = Vec::new();
+    while let Some(entry) = parts.next() {
+        let (Some(code), Some(path)) = (entry.get(..2), entry.get(3..)) else {
+            continue;
+        };
+        if code.contains('R') || code.contains('C') {
+            parts.next();
+        }
+        changes.push(Change {
+            code: code.to_string(),
+            path: path.to_string(),
+        });
+    }
+    changes
 }
 
 /// Parse `rev-list --left-right --count` output (`ahead<TAB>behind`).
@@ -303,6 +336,27 @@ mod tests {
         let out = " M src/a.rs\nA  b.rs\n?? new.txt\n D gone.txt\n\n";
         assert_eq!(parse_porcelain(out), 4);
         assert_eq!(parse_porcelain(""), 0);
+    }
+
+    #[test]
+    fn changes_parse_codes_paths_and_renames() {
+        let out = " M src/a.rs\0A  b b.rs\0R  new.rs\0old.rs\0?? dir/new.txt\0 D gone.txt\0";
+        let got: Vec<_> = parse_changes(out)
+            .into_iter()
+            .map(|c| (c.code, c.path))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (" M", "src/a.rs"),
+                ("A ", "b b.rs"),
+                ("R ", "new.rs"),
+                ("??", "dir/new.txt"),
+                (" D", "gone.txt"),
+            ]
+            .map(|(c, p)| (c.to_string(), p.to_string()))
+        );
+        assert!(parse_changes("").is_empty());
     }
 
     #[test]
@@ -483,6 +537,13 @@ mod tests {
         // Untracked file makes the repo dirty.
         std::fs::write(work.join("new.txt"), "x").unwrap();
         assert_eq!(status(&work, &ctx(&none)).dirty, 1);
+        assert_eq!(
+            changes(&work).unwrap(),
+            [Change {
+                code: "??".into(),
+                path: "new.txt".into()
+            }]
+        );
         g(&work, &["add", "new.txt"]);
         g(&work, &["commit", "-m", "two"]);
         let ahead = status(&work, &ctx(&none));
