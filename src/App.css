@@ -9,7 +9,6 @@
   --ok: #15803d;
   --warn: #b45309;
   --danger: #b91c1c;
-  --window-border: #7d8594;
   --btn-bg: #e9ecf1;
   --btn-border: #aeb6c4;
   --merged: #7c3aed;
@@ -32,7 +31,6 @@
     --ok: #4ade80;
     --warn: #fbbf24;
     --danger: #f87171;
-    --window-border: #505664;
     --btn-bg: #2d323d;
     --btn-border: #565e70;
     --merged: #c4a7ff;
@@ -46,16 +44,6 @@
 body {
   margin: 0;
   background: var(--bg);
-}
-
-/* Border drawn inside the window edge so the app stands out among dark windows. */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  border: 2px solid var(--window-border);
-  pointer-events: none;
 }
 
 h1 {
@@ -183,6 +171,35 @@ code {
   font-weight: 600;
 }
 
+/* Hidden bold copy of the label reserves its width so selecting a tab does not resize it. */
+.tab-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tab-label::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 600;
+  visibility: hidden;
+}
+
+.tab-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
 main {
   padding: 16px;
 }
@@ -223,7 +240,7 @@ input[type="checkbox"] {
    content up to a cap and wrap when space is tight; the issue column takes the rest. */
 .repos {
   display: grid;
-  grid-template-columns: fit-content(200px) fit-content(260px) minmax(160px, 1fr) fit-content(140px) auto;
+  grid-template-columns: fit-content(420px) fit-content(260px) minmax(160px, 1fr) fit-content(140px) auto;
   column-gap: 20px;
   row-gap: 6px;
 }
@@ -281,12 +298,11 @@ input[type="checkbox"] {
 }
 
 /* Instant tooltip from data-tip; the native title tooltip is slow to appear. */
-.badge[data-tip] {
+[data-tip] {
   position: relative;
-  cursor: help;
 }
 
-.badge[data-tip]:hover::after {
+[data-tip]:hover::after {
   content: attr(data-tip);
   position: absolute;
   top: calc(100% + 6px);
@@ -301,8 +317,24 @@ input[type="checkbox"] {
   border-radius: 6px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   font-size: 12px;
+  font-weight: 400;
   line-height: 1.4;
+  text-align: left;
   white-space: normal;
+}
+
+/* Tooltip that opens to the right of the element, vertically centered. */
+[data-tip].tip-right:hover::after {
+  top: 50%;
+  left: calc(100% + 10px);
+  max-width: 560px;
+  transform: translateY(-50%);
+}
+
+/* Tooltip for an element at the right edge opens leftward. */
+[data-tip].tip-left:hover::after {
+  left: auto;
+  right: 0;
 }
 
 .badge.ahead {
@@ -315,6 +347,28 @@ input[type="checkbox"] {
 
 .badge.dirty {
   color: var(--danger);
+}
+
+.badge.ok {
+  color: var(--ok);
+}
+
+.badge.merged {
+  color: var(--merged);
+}
+
+.badge.closed {
+  color: var(--danger);
+}
+
+.badge.draft {
+  color: var(--muted);
+}
+
+/* Mild warning: amber outline and text on the normal background. */
+.badge.notice {
+  flex-shrink: 0;
+  color: var(--warn);
 }
 
 .badge.muted-badge {
@@ -359,18 +413,7 @@ input[type="checkbox"] {
 
 .issue-form input {
   width: 90px;
-}
-
-.tag {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 10px;
-  text-transform: uppercase;
-}
-
-.tag.done {
-  background: var(--ok);
-  color: var(--bg);
+  margin-right: 6px;
 }
 
 .mr {
@@ -461,7 +504,26 @@ input[type="checkbox"] {
   align-items: center;
 }
 
-.done-list {
+.section-note,
+.section-title {
+  margin: 20px 0 8px;
+}
+
+.section-title {
+  width: fit-content;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.toolbar + .section-note,
+.toolbar + .section-title,
+.toolbar + p + .section-note,
+.toolbar + p + .section-title {
+  margin-top: 4px;
+}
+
+.mr-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -470,23 +532,197 @@ input[type="checkbox"] {
   gap: 6px;
 }
 
-.done-list li {
+.mr-list li {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   padding: 8px 12px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.done-main,
-.done-meta {
+.mr-main {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mr-main .issue-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.milestone {
+  margin-bottom: 8px;
+}
+
+/* Header bar with its own background and outline, distinct from the issue rows below it. */
+.milestone summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  font-size: 15px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.milestone summary::-webkit-details-marker {
+  display: none;
+}
+
+.milestone[open] > summary {
+  margin-bottom: 8px;
+}
+
+.milestone summary:hover {
+  border-color: var(--accent);
+}
+
+/* Chevron that points down when closed (expand) and up when open (collapse). */
+.milestone summary::before {
+  content: "";
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin: 0 8px 0 4px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg) translate(-1.5px, -1.5px);
+}
+
+.milestone[open] > summary::before {
+  transform: rotate(-135deg) translate(-1.5px, -1.5px);
+}
+
+.milestone-title {
+  font-weight: 600;
+}
+
+.milestone .tab-count {
+  margin-left: 0;
+}
+
+/* Issues sit indented under their header. */
+.milestone > p,
+.milestone > div {
+  margin: 0 0 0 12px;
+}
+
+.drop-list {
+  border-radius: 8px;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+}
+
+.drop-list + .drop-list {
+  margin-top: 12px;
+}
+
+.drop-list.over {
+  outline-color: var(--accent);
+}
+
+.list-label {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.drop-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* Line showing where a dragged issue will land; its negative margin cancels the list gap. */
+.mr-list li.drop-line {
+  height: 0;
+  margin: -4px 0;
+  padding: 0;
+  background: none;
+  border: none;
+  border-top: 2px solid var(--accent);
+  border-radius: 2px;
+}
+
+/* The row left behind while its copy is dragged. */
+.mr-list li.drag-source {
+  opacity: 0.35;
+}
+
+/* The copy that follows the pointer. */
+.mr-list li.dragging {
+  cursor: grabbing;
+  border-color: var(--accent);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+/* Grab area fills the row's full height and right padding, not just the glyph. */
+.drag-handle {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  margin: -8px -12px -8px 0;
+  padding: 0 14px;
+  color: var(--muted);
+  cursor: grab;
+  letter-spacing: -2px;
+  touch-action: none;
+  user-select: none;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Rank number and issue info, kept closer together than the row's other columns. */
+.mr-lead {
+  display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.rank {
+  min-width: 1.2em;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: left;
+}
+
+.mr-meta .assignee {
+  min-width: 90px;
+  text-align: right;
+}
+
+.mr-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.mr-meta .updated {
+  min-width: 80px;
+  text-align: right;
 }
 
 .branch-picker {
@@ -529,7 +765,7 @@ input[type="checkbox"] {
 }
 
 .options {
-  max-height: 280px;
+  max-height: 360px;
   margin-top: 6px;
   overflow-y: auto;
 }
@@ -545,7 +781,7 @@ input[type="checkbox"] {
   display: block;
   box-shadow: none;
   width: 100%;
-  padding: 4px 8px;
+  padding: 6px 8px;
   border: none;
   background: none;
   text-align: left;
@@ -561,7 +797,7 @@ input[type="checkbox"] {
 }
 
 .group {
-  padding: 6px 8px 2px;
+  padding: 12px 8px 4px;
   color: var(--muted);
   font-size: 11px;
   text-transform: uppercase;
@@ -589,7 +825,7 @@ input[type="checkbox"] {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: 380px;
+  width: 560px;
   max-width: 70vw;
   padding: 8px 10px;
   background: var(--bg);
@@ -610,7 +846,7 @@ input[type="checkbox"] {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  max-height: 240px;
+  max-height: 400px;
   margin-top: 4px;
   overflow-y: auto;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api";
+import { api, type CheckoutKind } from "../api";
+import { TextInput } from "./TextInput";
 
 interface Props {
   path: string;
@@ -9,8 +10,8 @@ interface Props {
   detached: boolean;
   defaultBranch: string;
   disabled: boolean;
-  /** Check out `name`; `remote` is true for a `remote/name` branch with no local copy. */
-  onSelect: (name: string, remote: boolean) => void;
+  /** Check out `name`: switch, track a `remote/name` branch, or create a new branch. */
+  onSelect: (name: string, kind: CheckoutKind) => void;
 }
 
 /** Branch name that opens a searchable list of local and remote branches. */
@@ -63,22 +64,22 @@ export function BranchPicker({
     setFilter("");
   }
 
-  function choose(name: string, isRemote: boolean) {
+  function choose(name: string, kind: CheckoutKind) {
     close();
-    onSelect(name, isRemote);
+    onSelect(name, kind);
   }
 
   function submit() {
     if (typed === "") return;
-    if (localNames.includes(typed)) return choose(typed, false);
+    if (localNames.includes(typed)) return choose(typed, "local");
     const exact = remoteAll.find((o) => o.ref === typed || o.label === typed);
-    if (exact) return choose(exact.ref, true);
+    if (exact) return choose(exact.ref, "remote");
     if (local.length + remote.length === 1) {
       return local.length === 1
-        ? choose(local[0], false)
-        : choose(remote[0].ref, true);
+        ? choose(local[0], "local")
+        : choose(remote[0].ref, "remote");
     }
-    if (canUseTyped) choose(typed, false);
+    if (canUseTyped) choose(typed, "new");
   }
 
   return (
@@ -94,7 +95,7 @@ export function BranchPicker({
       </button>
       {open && (
         <div className="popover">
-          <input
+          <TextInput
             autoFocus
             value={filter}
             placeholder="Filter or type a branch"
@@ -108,13 +109,13 @@ export function BranchPicker({
             {branches.isPending && <div className="muted pad">Loading…</div>}
             {branches.isError && <div className="error pad">Could not list branches</div>}
             {canUseTyped && (
-              <button className="option" onClick={() => choose(typed, false)}>
-                Check out “{typed}”
+              <button className="option" onClick={() => choose(typed, "new")}>
+                Create branch “{typed}”
               </button>
             )}
             {local.length > 0 && <div className="group">Local</div>}
             {local.map((n) => (
-              <button key={n} className="option" onClick={() => choose(n, false)}>
+              <button key={n} className="option" onClick={() => choose(n, "local")}>
                 {n}
                 {n === defaultBranch && <span className="muted"> default</span>}
               </button>
@@ -125,7 +126,7 @@ export function BranchPicker({
                 key={o.ref}
                 className="option"
                 title={o.ref}
-                onClick={() => choose(o.ref, true)}
+                onClick={() => choose(o.ref, "remote")}
               >
                 {o.label}
               </button>

@@ -5,6 +5,16 @@ export interface Config {
   host: string;
   scan_depth: number;
   issue_regex: string;
+  /** Words identifying the in-progress label; empty disables the not-in-progress warning. */
+  doing_label: string;
+  /** Words identifying the ready-to-test label; empty disables that warning. */
+  ready_label: string;
+  /** GitLab username for the My MRs tab; empty uses the token's own user. */
+  gitlab_user: string;
+  /** Words identifying the on-hold label; empty keeps held merge requests in the review list. */
+  hold_label: string;
+  /** GitLab group (and subgroups) listed by MRs to Review. */
+  group: string;
 }
 
 export type TokenSource = "env" | "shell" | "keychain" | "none";
@@ -49,6 +59,9 @@ export interface Change {
   path: string;
 }
 
+/** How a checkout treats the branch name. */
+export type CheckoutKind = "local" | "remote" | "new";
+
 export interface BranchList {
   local: string[];
   /** Remote-tracking branches as `remote/name`. */
@@ -69,25 +82,84 @@ export interface IssueDetails {
   state: string;
   url: string;
   mrs: MrInfo[];
+  /** Workflow warnings for an open issue. */
+  readiness: {
+    /** No merge request yet and not marked in progress. */
+    not_in_progress: boolean;
+    /** Has a merge request but is not marked ready to test. */
+    not_ready_to_test: boolean;
+  };
 }
 
-export interface MrRef {
+export interface OpenMr {
+  /** Project path, for example `group/project`. */
+  project: string;
+  project_id: number;
   iid: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  source_branch: string;
+  /** GitLab state: `opened`, `closed`, `merged`, or `locked`. */
   state: string;
+  /** Username of the author. */
+  author: string;
+  labels: string[];
+  /** ISO 8601 timestamp. */
+  updated_at: string;
+}
+
+export interface MrList {
+  username: string;
+  mrs: OpenMr[];
+}
+
+export interface Milestone {
+  id: number;
+  title: string;
+  /** Due date as `YYYY-MM-DD`. */
+  due_date: string | null;
   url: string;
 }
 
-export interface DoneItem {
+export interface GroupIssue {
+  /** Project path, for example `group/project`. */
   project: string;
   iid: number;
-  title: string | null;
-  issue_url: string;
-  mrs: MrRef[];
-  /** Unix seconds. */
-  done_at: number;
+  title: string;
+  url: string;
+  labels: string[];
+  /** Display names; empty when unassigned. */
+  assignees: string[];
+  milestone_id: number | null;
+  /** Index in GitLab's listing, to restore the unranked order. */
+  position: number;
 }
 
-export type NewDoneItem = Omit<DoneItem, "done_at">;
+export interface MilestoneIssues {
+  milestone: Milestone;
+  /** Issues the user ranked, first to work first. */
+  ordered: GroupIssue[];
+  /** Remaining issues in GitLab's order. */
+  issues: GroupIssue[];
+}
+
+export interface MilestoneList {
+  username: string;
+  milestones: MilestoneIssues[];
+}
+
+export interface Approver {
+  name: string;
+  username: string;
+}
+
+export interface Approvals {
+  approved: number;
+  approvers: Approver[];
+  /** Approvals the project requires, or null when no rule applies. */
+  required: number | null;
+}
 
 export const api = {
   getConfig: () => invoke<Config | null>("get_config"),
@@ -101,8 +173,8 @@ export const api = {
   fetchRepo: (path: string) => invoke<void>("fetch_repo", { path }),
   listChanges: (path: string) => invoke<Change[]>("list_changes", { path }),
   listBranches: (path: string) => invoke<BranchList>("list_branches", { path }),
-  checkoutBranch: (path: string, name: string, remote: boolean) =>
-    invoke<void>("checkout_branch", { path, name, remote }),
+  checkoutBranch: (path: string, name: string, kind: CheckoutKind) =>
+    invoke<void>("checkout_branch", { path, name, kind }),
   pullRepo: (path: string) => invoke<void>("pull_repo", { path }),
   setHidden: (path: string, hidden: boolean) =>
     invoke<void>("set_hidden", { path, hidden }),
@@ -110,10 +182,15 @@ export const api = {
     invoke<void>("set_manual_issue", { path, branch, issue }),
   issueDetails: (project: string, iid: number) =>
     invoke<IssueDetails>("issue_details", { project, iid }),
-  listDone: () => invoke<DoneItem[]>("list_done"),
-  markDone: (item: NewDoneItem) => invoke<void>("mark_done", { item }),
-  undoDone: (project: string, iid: number) =>
-    invoke<void>("undo_done", { project, iid }),
+  myMergeRequests: () => invoke<MrList>("my_merge_requests"),
+  myFinishedMergeRequests: (days: number) =>
+    invoke<MrList>("my_finished_merge_requests", { days }),
+  setIssueOrder: (milestoneId: number, issues: string[]) =>
+    invoke<void>("set_issue_order", { milestoneId, issues }),
+  milestoneIssues: () => invoke<MilestoneList>("milestone_issues"),
+  mrsToReview: () => invoke<MrList>("mrs_to_review"),
+  mrApprovals: (projectId: number, iid: number) =>
+    invoke<Approvals>("mr_approvals", { projectId, iid }),
 };
 
 /** Convert a rejected invoke value into display text. */

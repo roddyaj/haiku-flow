@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errMsg, type Config } from "../api";
+import { TextInput } from "./TextInput";
 
 interface Props {
   initial: Config;
@@ -76,11 +77,38 @@ export function ConfigForm({ initial, submitLabel, advanced }: Props) {
 
       <label>
         GitLab host
-        <input
+        <TextInput
           value={config.host}
           onChange={(e) => edit({ host: e.target.value })}
           placeholder="https://gitlab.com"
         />
+        <span className="hint">The server only, without a group or path.</span>
+      </label>
+
+      <label>
+        GitLab group
+        <TextInput
+          value={config.group}
+          onChange={(e) => edit({ group: e.target.value })}
+          placeholder="my-group"
+        />
+        <span className="hint">
+          The group whose merge requests the MRs to Review tab lists, including
+          subgroups.
+        </span>
+      </label>
+
+      <label>
+        GitLab username
+        <TextInput
+          value={config.gitlab_user}
+          onChange={(e) => edit({ gitlab_user: e.target.value })}
+          placeholder="Token’s own user"
+        />
+        <span className="hint">
+          Your merge requests, and the review list's “not by me”. Needed when
+          the token belongs to a service account.
+        </span>
       </label>
 
       {advanced && (
@@ -100,12 +128,51 @@ export function ConfigForm({ initial, submitLabel, advanced }: Props) {
           </label>
           <label>
             Issue regex
-            <input
+            <TextInput
               value={config.issue_regex}
               onChange={(e) => edit({ issue_regex: e.target.value })}
             />
             <span className="hint">
               Matched against the branch name; group 1 is the issue number.
+            </span>
+          </label>
+          <label>
+            In-progress label
+            <TextInput
+              value={config.doing_label}
+              onChange={(e) => edit({ doing_label: e.target.value })}
+              placeholder="Doing"
+            />
+            <span className="hint">
+              Open issues with no merge request and no label containing these
+              words (ignoring case and icons) get a “Not in progress” warning.
+              Leave empty to turn this off.
+            </span>
+          </label>
+          <label>
+            Ready-to-test label
+            <TextInput
+              value={config.ready_label}
+              onChange={(e) => edit({ ready_label: e.target.value })}
+              placeholder="Ready to Test"
+            />
+            <span className="hint">
+              Open issues that have a merge request but no label containing
+              these words get a “Not ready to test” warning. Leave empty to turn
+              this off.
+            </span>
+          </label>
+          <label>
+            On-hold label
+            <TextInput
+              value={config.hold_label}
+              onChange={(e) => edit({ hold_label: e.target.value })}
+              placeholder="On Hold"
+            />
+            <span className="hint">
+              Merge requests with a label containing these words (ignoring case
+              and icons) are left out of MRs to Review. Leave empty to keep
+              them.
             </span>
           </label>
         </>

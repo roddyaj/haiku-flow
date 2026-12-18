@@ -1,5 +1,5 @@
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{path::Path, process::Command};
 
 /// Parsed `origin` remote.
@@ -114,16 +114,28 @@ pub fn list_branches(path: &Path) -> Result<BranchList, String> {
     .map(|out| parse_branches(&out))
 }
 
-/// Check out a branch. A remote branch (`remote/name`) gets a local tracking branch.
-pub fn checkout(path: &Path, name: &str, remote: bool) -> Result<(), String> {
+/// What a checkout does with the branch name.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckoutKind {
+    /// Switch to an existing local branch.
+    Local,
+    /// Create a local tracking branch from `remote/name`.
+    Remote,
+    /// Create a new branch at the current commit.
+    New,
+}
+
+/// Check out a branch, creating it first when `kind` calls for it.
+pub fn checkout(path: &Path, name: &str, kind: CheckoutKind) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() || name.starts_with('-') {
         return Err("Invalid branch name".to_string());
     }
-    let args: &[&str] = if remote {
-        &["checkout", "--track", name]
-    } else {
-        &["checkout", name]
+    let args: &[&str] = match kind {
+        CheckoutKind::Local => &["checkout", name],
+        CheckoutKind::Remote => &["checkout", "--track", name],
+        CheckoutKind::New => &["checkout", "-b", name],
     };
     run(path, args).map(|_| ())
 }
@@ -396,8 +408,8 @@ mod tests {
     #[test]
     fn checkout_rejects_option_like_names() {
         let tmp = tempfile::tempdir().unwrap();
-        assert!(checkout(tmp.path(), "--detach", false).is_err());
-        assert!(checkout(tmp.path(), "  ", false).is_err());
+        assert!(checkout(tmp.path(), "--detach", CheckoutKind::Local).is_err());
+        assert!(checkout(tmp.path(), "  ", CheckoutKind::Local).is_err());
     }
 
     #[test]
@@ -424,21 +436,27 @@ mod tests {
         assert_eq!(list.remote, ["origin/feature"]);
 
         // Checking out the remote branch creates a tracking branch.
-        checkout(&work, "origin/feature", true).unwrap();
+        checkout(&work, "origin/feature", CheckoutKind::Remote).unwrap();
         assert_eq!(current_branch(&work), "feature");
         let list = list_branches(&work).unwrap();
         assert_eq!(list.local, ["feature", "main"]);
         assert!(list.remote.is_empty());
 
         // Back to a local branch by name.
-        checkout(&work, "main", false).unwrap();
+        checkout(&work, "main", CheckoutKind::Local).unwrap();
         assert_eq!(current_branch(&work), "main");
-        assert!(checkout(&work, "no-such-branch", false).is_err());
+        assert!(checkout(&work, "no-such-branch", CheckoutKind::Local).is_err());
+
+        // A new branch is created at the current commit.
+        checkout(&work, "brand-new", CheckoutKind::New).unwrap();
+        assert_eq!(current_branch(&work), "brand-new");
+        assert!(checkout(&work, "brand-new", CheckoutKind::New).is_err());
+        checkout(&work, "main", CheckoutKind::Local).unwrap();
 
         // Pull fast-forwards after the other clone pushes more.
         g(&other, &["commit", "--allow-empty", "-m", "f2"]);
         g(&other, &["push", "origin", "feature"]);
-        checkout(&work, "feature", false).unwrap();
+        checkout(&work, "feature", CheckoutKind::Local).unwrap();
         pull(&work).unwrap();
         let log = run(&work, &["log", "--format=%s", "-1"]).unwrap();
         assert_eq!(log, "f2");

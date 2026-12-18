@@ -8,7 +8,6 @@ const FETCH_CONCURRENCY = 4;
 export function RepoList() {
   const qc = useQueryClient();
   const repos = useQuery({ queryKey: ["repos"], queryFn: api.listRepos });
-  const done = useQuery({ queryKey: ["done"], queryFn: api.listDone });
   const [showHidden, setShowHidden] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [failed, setFailed] = useState(0);
@@ -19,7 +18,7 @@ export function RepoList() {
 
   const refresh = () =>
     Promise.all(
-      ["repos", "status", "issue", "done"].map((key) =>
+      ["repos", "status", "issue"].map((key) =>
         qc.invalidateQueries({ queryKey: [key] }),
       ),
     );
@@ -81,11 +80,7 @@ export function RepoList() {
 
       <div className="repos">
         {visible.map((repo) => (
-          <RepoRow
-            key={repo.path}
-            repo={repo}
-            done={done.data ?? []}
-          />
+          <RepoRow key={repo.path} repo={repo} />
         ))}
       </div>
     </section>

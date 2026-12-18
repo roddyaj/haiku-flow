@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   errMsg,
-  type DoneItem,
+  type CheckoutKind,
+  type IssueDetails,
   type RepoEntry,
   type RepoStatus,
 } from "../api";
@@ -13,10 +14,9 @@ import { Link } from "./Link";
 
 interface Props {
   repo: RepoEntry;
-  done: DoneItem[];
 }
 
-export function RepoRow({ repo, done }: Props) {
+export function RepoRow({ repo }: Props) {
   const qc = useQueryClient();
   const status = useQuery({
     queryKey: ["status", repo.path],
@@ -58,8 +58,8 @@ export function RepoRow({ repo, done }: Props) {
     ...gitAction,
   });
   const checkout = useMutation({
-    mutationFn: (v: { name: string; remote: boolean }) =>
-      api.checkoutBranch(repo.path, v.name, v.remote),
+    mutationFn: (v: { name: string; kind: CheckoutKind }) =>
+      api.checkoutBranch(repo.path, v.name, v.kind),
     ...gitAction,
   });
   const setHidden = useMutation({
@@ -71,27 +71,7 @@ export function RepoRow({ repo, done }: Props) {
       api.setManualIssue(repo.path, s!.branch, iid),
     onSuccess: refreshStatus,
   });
-  const markDone = useMutation({
-    mutationFn: () =>
-      api.markDone({
-        project: remote!.project,
-        iid: issue!.iid,
-        title: details.data?.title ?? null,
-        issue_url: issue!.url ?? "",
-        mrs: (details.data?.mrs ?? []).map(({ iid, state, url }) => ({
-          iid,
-          state,
-          url,
-        })),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["done"] }),
-  });
-
-  const isDone =
-    !!remote &&
-    !!issue &&
-    done.some((d) => d.project === remote.project && d.iid === issue.iid);
-  const otherError = [setHidden, setIssue, markDone]
+  const otherError = [setHidden, setIssue]
     .map((m) => m.error)
     .find(Boolean);
   const error = gitError ?? (otherError ? errMsg(otherError) : null);
@@ -107,7 +87,7 @@ export function RepoRow({ repo, done }: Props) {
             detached={s.detached}
             defaultBranch={s.default_branch}
             disabled={checkout.isPending}
-            onSelect={(name, remote) => checkout.mutate({ name, remote })}
+            onSelect={(name, kind) => checkout.mutate({ name, kind })}
           />
         ) : (
           <div className="branch">…</div>
@@ -130,10 +110,8 @@ export function RepoRow({ repo, done }: Props) {
             s={s}
             title={details.data?.title}
             titleError={details.isError}
-            isDone={isDone}
+            readiness={details.data?.readiness}
             onSetIssue={(iid) => setIssue.mutate(iid)}
-            onMarkDone={() => markDone.mutate()}
-            markDoneDisabled={!remote || markDone.isPending}
           />
         )}
       </div>
@@ -230,20 +208,17 @@ interface IssueCellProps {
   s: RepoStatus;
   title?: string;
   titleError: boolean;
-  isDone: boolean;
+  /** Workflow warnings for the issue, once loaded. */
+  readiness?: IssueDetails["readiness"];
   onSetIssue: (iid: number | null) => void;
-  onMarkDone: () => void;
-  markDoneDisabled: boolean;
 }
 
 function IssueCell({
   s,
   title,
   titleError,
-  isDone,
+  readiness,
   onSetIssue,
-  onMarkDone,
-  markDoneDisabled,
 }: IssueCellProps) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
@@ -253,7 +228,7 @@ function IssueCell({
     if (!editing) {
       return (
         <button className="link" onClick={() => setEditing(true)}>
-          + issue
+          + Issue
         </button>
       );
     }
@@ -278,7 +253,7 @@ function IssueCell({
           onChange={(e) => setValue(e.target.value)}
           placeholder="Issue #"
         />
-        <button type="submit" disabled={!(iid > 0)}>
+        <button type="submit" className="primary" disabled={!(iid > 0)}>
           Set
         </button>
         <button type="button" className="link" onClick={() => setEditing(false)}>
@@ -307,6 +282,22 @@ function IssueCell({
           (no title)
         </span>
       )}
+      {readiness?.not_in_progress && (
+        <span
+          className="badge notice"
+          data-tip="This issue is open with no merge request and isn’t labeled in progress. Mark it in progress on GitLab."
+        >
+          ⚠ Not in progress
+        </span>
+      )}
+      {readiness?.not_ready_to_test && (
+        <span
+          className="badge notice"
+          data-tip="This issue has a merge request but isn’t labeled ready to test."
+        >
+          ⚠ Not ready to test
+        </span>
+      )}
       {issue.manual && (
         <button
           className="link"
@@ -314,13 +305,6 @@ function IssueCell({
           onClick={() => onSetIssue(null)}
         >
           ×
-        </button>
-      )}
-      {isDone ? (
-        <span className="tag done">done</span>
-      ) : (
-        <button onClick={onMarkDone} disabled={markDoneDisabled}>
-          Mark done
         </button>
       )}
     </>

@@ -20,6 +20,9 @@ export function TokenForm({ hideWhenFound }: { hideWhenFound?: boolean }) {
     return Promise.all([
       qc.invalidateQueries({ queryKey: ["token"] }),
       qc.invalidateQueries({ queryKey: ["issue"] }),
+      qc.invalidateQueries({ queryKey: ["my-mrs"] }),
+      qc.invalidateQueries({ queryKey: ["my-finished-mrs"] }),
+      qc.invalidateQueries({ queryKey: ["mrs-to-review"] }),
     ]);
   };
   const save = useMutation({

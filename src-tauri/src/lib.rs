@@ -13,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let tokens = Arc::new(token::Tokens::new());
@@ -38,9 +39,12 @@ pub fn run() {
             commands::set_hidden,
             commands::set_manual_issue,
             commands::issue_details,
-            commands::list_done,
-            commands::mark_done,
-            commands::undo_done,
+            commands::my_merge_requests,
+            commands::my_finished_merge_requests,
+            commands::mrs_to_review,
+            commands::milestone_issues,
+            commands::set_issue_order,
+            commands::mr_approvals,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,8 +1,8 @@
 use crate::{
     git::{self, RepoStatus, StatusContext},
-    gitlab::{self, MrInfo},
+    gitlab::{self, Approvals, MilestoneIssues, MrInfo, OpenMr},
     scan,
-    store::{self, Config, DoneItem, State},
+    store::{self, Config, State},
     token::{TokenSource, Tokens},
 };
 use regex::Regex;
@@ -60,6 +60,15 @@ pub struct IssueDetails {
     state: String,
     url: String,
     mrs: Vec<MrInfo>,
+    /// Workflow warnings: not in progress, or not ready to test.
+    readiness: gitlab::Readiness,
+}
+
+/// Open merge requests relevant to one GitLab user.
+#[derive(Serialize)]
+pub struct MrList {
+    username: String,
+    mrs: Vec<OpenMr>,
 }
 
 #[tauri::command]
@@ -176,8 +185,12 @@ pub async fn list_branches(path: String) -> Result<git::BranchList, String> {
 }
 
 #[tauri::command]
-pub async fn checkout_branch(path: String, name: String, remote: bool) -> Result<(), String> {
-    spawn_blocking(move || git::checkout(Path::new(&path), &name, remote))
+pub async fn checkout_branch(
+    path: String,
+    name: String,
+    kind: git::CheckoutKind,
+) -> Result<(), String> {
+    spawn_blocking(move || git::checkout(Path::new(&path), &name, kind))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -219,32 +232,129 @@ pub async fn issue_details(
     let token = token.ok_or("No GitLab token")?;
     let client = gitlab::Client::new(&config.host, &token)?;
     let issue = client.issue(&project, iid).await?;
-    let mrs = client.merge_requests(&project, iid).await.unwrap_or_default();
+    // Without the merge requests the warnings cannot be judged, so a failed look-up shows none.
+    let mrs = client.merge_requests(&project, iid).await.ok();
+    let readiness = gitlab::readiness(
+        &issue.state,
+        &issue.labels,
+        mrs.as_deref(),
+        &config.doing_label,
+        &config.ready_label,
+    );
     Ok(IssueDetails {
         title: issue.title,
         state: issue.state,
         url: issue.url,
-        mrs,
+        mrs: mrs.unwrap_or_default(),
+        readiness,
     })
 }
 
 #[tauri::command]
-pub fn list_done(app: tauri::State<'_, AppState>) -> Vec<DoneItem> {
-    app.state.lock().unwrap().done_newest_first()
+pub async fn my_merge_requests(app: tauri::State<'_, AppState>) -> Result<MrList, String> {
+    let (config, client) = gitlab_client(&app).await?;
+    let username = gitlab_user(&client, &config).await?;
+    let mrs = client
+        .author_merge_requests(&username, "opened", None)
+        .await?;
+    Ok(MrList { username, mrs })
 }
 
+/// List the user's merged or closed merge requests last updated within the past `days` days.
 #[tauri::command]
-pub fn mark_done(app: tauri::State<'_, AppState>, item: DoneItem) -> Result<(), String> {
-    app.update_state(|s| s.mark_done(item, store::now_secs()))
-}
-
-#[tauri::command]
-pub fn undo_done(
+pub async fn my_finished_merge_requests(
     app: tauri::State<'_, AppState>,
-    project: String,
-    iid: u64,
+    days: u32,
+) -> Result<MrList, String> {
+    let (config, client) = gitlab_client(&app).await?;
+    let username = gitlab_user(&client, &config).await?;
+    let since = (chrono::Utc::now() - chrono::Duration::days(i64::from(days)))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
+    let mut mrs = client
+        .author_merge_requests(&username, "all", Some(&since))
+        .await?;
+    mrs.retain(|mr| mr.state != "opened");
+    Ok(MrList { username, mrs })
+}
+
+/// List open merge requests in the configured group that are ready for the user to review.
+#[tauri::command]
+pub async fn mrs_to_review(app: tauri::State<'_, AppState>) -> Result<MrList, String> {
+    let (config, client) = gitlab_client(&app).await?;
+    if config.group.is_empty() {
+        return Err("Set a GitLab group in Settings.".to_string());
+    }
+    let username = gitlab_user(&client, &config).await?;
+    let mrs = client.group_open_merge_requests(&config.group).await?;
+    let mrs = gitlab::reviewable(mrs, &username, &config.hold_label);
+    Ok(MrList { username, mrs })
+}
+
+/// Open issues per open group milestone.
+#[derive(Serialize)]
+pub struct MilestoneList {
+    username: String,
+    milestones: Vec<MilestoneIssues>,
+}
+
+/// List each open milestone of the configured group with its open issues that are assigned to
+/// the user or unassigned.
+#[tauri::command]
+pub async fn milestone_issues(app: tauri::State<'_, AppState>) -> Result<MilestoneList, String> {
+    let (config, client) = gitlab_client(&app).await?;
+    if config.group.is_empty() {
+        return Err("Set a GitLab group in Settings.".to_string());
+    }
+    let username = gitlab_user(&client, &config).await?;
+    let milestones = client.active_milestones(&config.group).await?;
+    let mut issues = client
+        .milestone_issues(&config.group, ("assignee_username", &username))
+        .await?;
+    issues.extend(
+        client
+            .milestone_issues(&config.group, ("assignee_id", "None"))
+            .await?,
+    );
+    // Issues already in progress or waiting for testing are not candidates to work next.
+    let issues = gitlab::without_label(issues, &config.doing_label);
+    let mut issues = gitlab::without_label(issues, &config.ready_label);
+    for (position, issue) in issues.iter_mut().enumerate() {
+        issue.position = position;
+    }
+    let orders = app.state.lock().unwrap().issue_order.clone();
+    let milestones = gitlab::group_by_milestone(milestones, issues, &orders);
+    let listed = gitlab::listed_keys(&milestones);
+    // Pruning is best effort; a failed save must not hide the issues.
+    let _ = app.update_state(|s| s.prune_issue_order(&listed));
+    Ok(MilestoneList {
+        username,
+        milestones,
+    })
+}
+
+/// Save the user's ranking of a milestone's issues, as `project#iid` entries.
+#[tauri::command]
+pub fn set_issue_order(
+    app: tauri::State<'_, AppState>,
+    milestone_id: u64,
+    issues: Vec<String>,
 ) -> Result<(), String> {
-    app.update_state(|s| s.undo_done(&project, iid))
+    app.update_state(|s| s.set_issue_order(milestone_id, issues))
+}
+
+#[tauri::command]
+pub async fn mr_approvals(
+    app: tauri::State<'_, AppState>,
+    project_id: u64,
+    iid: u64,
+) -> Result<Approvals, String> {
+    let config = app.config().ok_or("Not configured")?;
+    let (token, _) = resolve_token(&app).await?;
+    let token = token.ok_or("No GitLab token")?;
+    gitlab::Client::new(&config.host, &token)?
+        .approvals(project_id, iid)
+        .await
 }
 
 /// Resolve the token off the async runtime, since the first lookup runs a login shell.
@@ -255,13 +365,38 @@ async fn resolve_token(app: &AppState) -> Result<(Option<String>, TokenSource), 
         .map_err(|e| e.to_string())
 }
 
+/// Return the config and a GitLab client built from the current token.
+async fn gitlab_client(app: &AppState) -> Result<(Config, gitlab::Client), String> {
+    let config = app.config().ok_or("Not configured")?;
+    let (token, _) = resolve_token(app).await?;
+    let token = token.ok_or("No GitLab token")?;
+    let client = gitlab::Client::new(&config.host, &token)?;
+    Ok((config, client))
+}
+
+/// Return the configured GitLab username, or the token's own user when none is set.
+async fn gitlab_user(client: &gitlab::Client, config: &Config) -> Result<String, String> {
+    match config.gitlab_user.trim() {
+        "" => client.current_user().await,
+        name => Ok(name.to_string()),
+    }
+}
+
 /// Normalize a config and reject invalid values.
 fn validate(mut config: Config) -> Result<Config, String> {
     config.roots.retain(|r| !r.trim().is_empty());
     config.roots.dedup();
     config.host = config.host.trim().trim_end_matches('/').to_string();
-    if !(config.host.starts_with("https://") || config.host.starts_with("http://")) {
-        return Err("Host must start with https:// or http://".to_string());
+    config.gitlab_user = config.gitlab_user.trim().trim_start_matches('@').to_string();
+    config.hold_label = config.hold_label.trim().to_string();
+    config.ready_label = config.ready_label.trim().to_string();
+    config.group = config.group.trim().trim_matches('/').to_string();
+    let host_path = match config.host.split_once("://") {
+        Some(("https" | "http", rest)) => rest,
+        _ => return Err("Host must start with https:// or http://".to_string()),
+    };
+    if host_path.contains('/') {
+        return Err("Host must not include a path. Put the group in the GitLab group field.".to_string());
     }
     if config.scan_depth == 0 {
         return Err("Scan depth must be at least 1".to_string());
@@ -293,6 +428,12 @@ mod tests {
         .unwrap();
         assert_eq!(c.roots, ["/a"]);
         assert_eq!(c.host, "https://gitlab.com");
+        let g = validate(Config {
+            group: " /my-group/sub/ ".into(),
+            ..config()
+        })
+        .unwrap();
+        assert_eq!(g.group, "my-group/sub");
     }
 
     #[test]
@@ -302,6 +443,11 @@ mod tests {
             ..config()
         };
         assert!(validate(bad_host).is_err());
+        let host_with_group = Config {
+            host: "https://gitlab.com/my-group".into(),
+            ..config()
+        };
+        assert!(validate(host_with_group).unwrap_err().contains("group"));
         let zero_depth = Config {
             scan_depth: 0,
             ..config()

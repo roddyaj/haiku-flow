@@ -13,3 +13,23 @@ scan_depth = 1
 
 # Regex run against the branch name; group 1 is the issue number.
 issue_regex = '^(\d+)-'
+
+# Words identifying your "in progress" label. An open issue with no merge request and no
+# label containing these words (ignoring case and icons) gets a "Not in progress" warning. Empty turns this off.
+doing_label = "Doing"
+
+# Words identifying your "ready to test" label. An open issue that has a merge request but no
+# label containing these words gets a "Not ready to test" warning. Empty turns this off.
+ready_label = "Ready to Test"
+
+# GitLab username whose open merge requests the My MRs tab lists. Empty uses the token's own
+# user, which fails for a service account token.
+gitlab_user = ""
+
+# Words identifying your "on hold" label. Merge requests with a label containing these words
+# (ignoring case and icons) are left out of the MRs to Review tab. Empty keeps them.
+hold_label = "On Hold"
+
+# GitLab group (path, subgroups included) whose open merge requests the MRs to Review tab
+# lists. Required for that tab.
+group = ""
